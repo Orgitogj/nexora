@@ -59,13 +59,17 @@ const user = await api.get("/users/1", {
 
 ## Retries
 
-Retries are enabled by default (3 retries, 500 ms base delay, 5 s maximum delay, exponential backoff). Only `GET`, `PUT` and `DELETE` requests are retried, on network errors and on status `408`, `429`, `500`, `502`, `503` and `504`. The `Retry-After` header is respected.
+Retries are enabled by default (3 retries, 500 ms base delay, 5 s maximum delay, exponential backoff). Only `GET`, `PUT` and `DELETE` requests are retried, on network errors and on status `408`, `429`, `500`, `502`, `503` and `504`. The `Retry-After` header is respected up to `maxDelay`; if the server asks for a longer wait, the request is not retried and fails with that response's status. Raise `maxDelay` to wait longer.
 
 ```ts
 const api = createClient({ baseUrl, retry: { maxRetries: 5, baseDelay: 300 } });
 
 await api.get("/health", { retry: false }); // disable for one request
 ```
+
+## Timeouts
+
+`timeout` (in milliseconds) covers the network request, retries and waiting for `getToken` and `refreshToken`, but not time spent inside interceptors. There is no default. A timed-out callback is not cancelled, only no longer awaited.
 
 ## Authentication
 
@@ -132,6 +136,8 @@ const api = createClient({
 Policies are `cache-first` (the default), `network-first`, `cache-only` and `no-store`. Deduplication is enabled with `deduplication: true` and is skipped for requests that have a timeout or an abort signal.
 
 Requests with custom headers are not cached or deduplicated because the client cannot determine whether a server varies its response by those headers. Responses with `Cache-Control: no-store`, `Vary: *`, or a `Vary` field other than `Accept` or `Accept-Language` are not stored.
+
+A `cache-only` miss throws `NexoraCacheMissError`. Its message omits query strings and custom keys; `error.key` holds the full key and may contain secrets.
 
 The built-in memory cache can be bounded with `cache.maxEntries` on client configuration. When full, it evicts the least recently used entry; reads refresh an entry's recency. The default remains uncapped for backwards compatibility. `createMemoryCache({ maxEntries })` applies the same limit when using the store directly.
 

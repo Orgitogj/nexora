@@ -135,6 +135,7 @@ describe("Retry", () => {
     const request = fetchWithRetry("https://api.example.test", {}, "GET", {
       maxRetries: 1,
       baseDelay: 0,
+      maxDelay: 2_147_484_000,
     });
 
     await vi.advanceTimersByTimeAsync(0);
