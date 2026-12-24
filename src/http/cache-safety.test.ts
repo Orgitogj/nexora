@@ -9,6 +9,14 @@ function jsonResponse(value: unknown, headers: Record<string, string> = {}): Res
   });
 }
 
+function cachingClient() {
+  return createClient({
+    baseUrl,
+    credentials: "omit",
+    cache: { enabled: true, revalidate: true },
+  });
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -29,5 +37,49 @@ describe("origin restriction", () => {
     await expect(
       client.get("https://files.example.test/a", { allowCrossOrigin: true }),
     ).resolves.toEqual({ ok: true });
+  });
+});
+
+describe("invalidation during a request", () => {
+  it.each(["clear", "delete", "invalidateTag"] as const)(
+    "does not cache an older response after %s",
+    async (method) => {
+      let resolveFetch!: (response: Response) => void;
+      const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveFetch = resolve;
+          }),
+      );
+      const client = cachingClient();
+
+      const pending = client.get("/a", { cache: { tags: ["users"] } });
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+      if (method === "clear") client.cache.clear();
+      else if (method === "delete") client.cache.delete("any");
+      else client.cache.invalidateTag("users");
+      resolveFetch(jsonResponse({ old: true }));
+
+      await expect(pending).resolves.toEqual({ old: true });
+      expect(client.cache.keys()).toEqual([]);
+    },
+  );
+
+  it("does not join a request that started before clear()", async () => {
+    const resolvers: Array<(response: Response) => void> = [];
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(() => new Promise((resolve) => resolvers.push(resolve)));
+    const client = createClient({ baseUrl, credentials: "omit", deduplication: true });
+
+    const first = client.get("/a");
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    client.cache.clear();
+    const second = client.get("/a");
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    resolvers[0]?.(jsonResponse(1));
+    resolvers[1]?.(jsonResponse(2));
+
+    await expect(Promise.all([first, second])).resolves.toEqual([1, 2]);
   });
 });
