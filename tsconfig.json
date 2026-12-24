@@ -31,5 +31,5 @@
     /* Third-party .d.ts files are not our responsibility to check */
     "skipLibCheck": true
   },
-  "include": ["src", "tests"]
+  "include": ["src"]
 }
