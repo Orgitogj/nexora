@@ -119,10 +119,13 @@ export async function fetchWithRetry(
       return response;
     }
 
+    const retryAfter = getRetryAfterDelay(response);
+    // Retrying sooner than the server asks is wrong, so a longer wait ends the retries.
+    if (retryAfter !== undefined && retryAfter > config.maxDelay) return response;
+
     await response.body?.cancel();
 
-    const delay =
-      getRetryAfterDelay(response) ?? calculateBackoff(attempt, config.baseDelay, config.maxDelay);
+    const delay = retryAfter ?? calculateBackoff(attempt, config.baseDelay, config.maxDelay);
 
     await wait(delay, init.signal ?? undefined);
   }
