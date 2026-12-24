@@ -47,3 +47,36 @@ describe("Retry-After limit", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 });
+
+describe("timeout during authentication", () => {
+  const never = () => new Promise<string>(() => {});
+
+  it("covers a hung getToken", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    const client = createClient({ baseUrl, timeout: 20, auth: { getToken: never } });
+
+    await expect(client.get("/a")).rejects.toMatchObject({ name: "TimeoutError" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("covers a hung refreshToken", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 401 }));
+    const client = createClient({
+      baseUrl,
+      timeout: 20,
+      auth: { getToken: () => "expired", refreshToken: never },
+    });
+
+    await expect(client.get("/a")).rejects.toMatchObject({ name: "TimeoutError" });
+  });
+
+  it("lets an abort signal stop the wait", async () => {
+    const client = createClient({ baseUrl, auth: { getToken: never } });
+    const controller = new AbortController();
+
+    const pending = client.get("/a", { signal: controller.signal });
+    controller.abort();
+
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  });
+});
