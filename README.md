@@ -93,7 +93,7 @@ Call `client.auth.reset()` whenever the signed-in user changes, such as on logou
 
 ## Origins
 
-Requests must stay on the `baseUrl` origin. To call another origin, pass `allowCrossOrigin: true` on that request. Client default headers and credentials are sent with it, so only do this for trusted destinations. It does not apply to managed authentication; combine it with `auth: false` on an authenticated client.
+Relative paths must stay within the `baseUrl` path, so `../` cannot climb out of it. Requests must also stay on the `baseUrl` origin. To call another origin, pass `allowCrossOrigin: true` on that request. Client default headers and credentials are sent with it, so only do this for trusted destinations. It does not apply to managed authentication; combine it with `auth: false` on an authenticated client.
 
 ## Errors
 
