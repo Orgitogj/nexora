@@ -56,6 +56,29 @@ export function createRequestSignal(timeout?: number, signal?: AbortSignal): Req
   };
 }
 
+/** Stops waiting for work that cannot itself be cancelled once the signal aborts. */
+export function raceAbort<T>(work: Promise<T>, signal: AbortSignal | null | undefined): Promise<T> {
+  if (signal === null || signal === undefined) return work;
+
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(getAbortError(signal));
+    const settle = () => signal.removeEventListener("abort", onAbort);
+    // Handlers are attached even if already aborted, so a late rejection is never unhandled.
+    work.then(
+      (value) => {
+        settle();
+        resolve(value);
+      },
+      (error: unknown) => {
+        settle();
+        reject(error instanceof Error ? error : new Error(String(error), { cause: error }));
+      },
+    );
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 function abortWithReason(controller: AbortController, reason: Error): void {
   if (controller.signal.aborted) return;
 

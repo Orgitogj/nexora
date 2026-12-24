@@ -19,7 +19,7 @@ import { createInterceptors } from "./interceptors.js";
 import { parseJson } from "./response.js";
 import { fetchWithRetry } from "./retry.js";
 import { createTokenRefresher } from "./token-refresh.js";
-import { createRequestSignal, throwIfAborted } from "./timeout.js";
+import { createRequestSignal, raceAbort, throwIfAborted } from "./timeout.js";
 import { buildUrl } from "./url.js";
 import type { CacheEntryMetadata } from "./cache-types.js";
 import type { ClientOptions, RequestConfig, RequestOptions } from "./types.js";
@@ -81,7 +81,7 @@ export function createClient(options: ClientOptions) {
       const sessionEnded = () => useManagedAuth && authSession !== session;
       let currentToken: string | null = null;
       if (useManagedAuth && options.auth !== undefined) {
-        currentToken = await getAccessToken(options.auth);
+        currentToken = await raceAbort(getAccessToken(options.auth), signal);
         applyBearerToken(headers, currentToken);
       }
 
@@ -222,11 +222,11 @@ export function createClient(options: ClientOptions) {
           options.auth !== undefined
         ) {
           throwIfAborted(finalSignal);
-          const latestToken = await getAccessToken(options.auth);
+          const latestToken = await raceAbort(getAccessToken(options.auth), finalSignal);
           const newToken =
             latestToken !== null && latestToken !== currentToken
               ? latestToken
-              : await tokenRefresher.refresh();
+              : await raceAbort(tokenRefresher.refresh(), finalSignal);
           throwIfAborted(finalSignal);
           if (!sessionEnded()) {
             if (newToken === null) throw new Error("Unable to refresh access token");
