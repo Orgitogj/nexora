@@ -18,6 +18,7 @@ function cachingClient() {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -81,5 +82,46 @@ describe("invalidation during a request", () => {
     resolvers[1]?.(jsonResponse(2));
 
     await expect(Promise.all([first, second])).resolves.toEqual([1, 2]);
+  });
+});
+
+describe("revalidation", () => {
+  it("keeps stale entries and their tags when another entry is written", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(() =>
+        Promise.resolve(jsonResponse({ a: 1 }, { ETag: '"v1"', "Cache-Control": "max-age=1" })),
+      );
+    const client = cachingClient();
+
+    await client.get("/a", { cache: { tags: ["users"] } });
+    vi.setSystemTime(Date.now() + 2_000);
+    await client.get("/b");
+    expect(client.cache.has(client.cache.keys()[0] ?? "")).toBe(true);
+    await client.get("/a");
+
+    expect(new Headers(fetchMock.mock.calls[2]?.[1]?.headers).get("if-none-match")).toBe('"v1"');
+    vi.setSystemTime(Date.now() + 2_000);
+    expect(client.cache.invalidateTag("users")).toBe(1);
+    await client.get("/a");
+    expect(new Headers(fetchMock.mock.calls[3]?.[1]?.headers).has("if-none-match")).toBe(false);
+  });
+
+  it("applies response interceptors once to a revalidated response", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        jsonResponse({ count: 1 }, { ETag: '"v1"', "Cache-Control": "no-cache" }),
+      )
+      .mockImplementation(() => Promise.resolve(new Response(null, { status: 304 })));
+    const client = cachingClient();
+    client.interceptors.response.use(async (response) => {
+      const data = (await response.json()) as { count: number };
+      return new Response(JSON.stringify({ count: data.count + 1 }), { headers: response.headers });
+    });
+
+    for (let index = 0; index < 3; index++) {
+      await expect(client.get("/a")).resolves.toEqual({ count: 2 });
+    }
   });
 });
