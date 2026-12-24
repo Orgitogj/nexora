@@ -32,7 +32,7 @@ It takes care of the work most apps repeat around every API call:
 
 Nexora is a pre-release (`0.x`); the API may change between minor versions.
 
-> **This README describes version 0.2.0, which is not on npm yet.** The published 0.1.0 lacks `allowCrossOrigin`, `client.auth.reset()` and the fixes listed in the [changelog](./CHANGELOG.md).
+Changes in each version are listed in the [changelog](./CHANGELOG.md).
 
 It is tested with Vitest on Node. Behaviour on React Native/Hermes has **not been verified yet**; a validation app is included in [`validation/react-native`](./validation/react-native). In particular, React Native's `fetch` may not honour `credentials: "omit"`, which caching and deduplication rely on. Test on a device before relying on them in a production app.
 

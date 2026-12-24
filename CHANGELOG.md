@@ -2,7 +2,7 @@
 
 Versions follow [Semantic Versioning](https://semver.org). While the package is `0.x`, minor versions may contain breaking changes.
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2026-12-24)
 
 ### Breaking changes
 
