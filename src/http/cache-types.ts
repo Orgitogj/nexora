@@ -30,6 +30,9 @@ export interface CacheEntryMetadata {
   headers: readonly (readonly [string, string])[];
   requiresRevalidation: boolean;
   retainUntil: number;
+  /** Status and body as received, before response interceptors ran. */
+  status: number;
+  body: string;
 }
 
 export interface CacheStore {

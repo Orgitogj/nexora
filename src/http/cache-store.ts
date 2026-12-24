@@ -114,6 +114,8 @@ export function createMemoryCache(options: MemoryCacheOptions = {}): CacheStore 
               headers: entry.metadata.headers.map(([name, value]) => [name, value] as const),
               requiresRevalidation: entry.metadata.requiresRevalidation,
               retainUntil: entry.metadata.retainUntil,
+              status: entry.metadata.status,
+              body: entry.metadata.body,
             },
           }),
     };

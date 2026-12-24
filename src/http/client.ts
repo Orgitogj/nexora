@@ -230,9 +230,10 @@ export function createClient(options: ClientOptions) {
           revalidatedHeaders.delete("content-length");
           revalidatedHeaders.delete("content-encoding");
           revalidatedHeaders.delete("transfer-encoding");
-          const cachedBody = JSON.stringify(staleEntry.value);
-          response = new Response(cachedBody === undefined ? null : cachedBody, {
-            status: staleEntry.value === undefined ? 204 : 200,
+          // Replay what the server sent, so interceptors are applied exactly once.
+          const { status, body } = staleEntry.metadata!;
+          response = new Response(status === 204 || status === 205 ? null : body, {
+            status,
             headers: revalidatedHeaders,
           });
         }
@@ -242,6 +243,10 @@ export function createClient(options: ClientOptions) {
         if (cacheOptions.revalidate && !serverCacheable) {
           cacheState.discard(cacheKey);
         }
+        const rawResponse =
+          canCache && cacheOptions.revalidate && serverCacheable
+            ? { status: response.status, body: await response.clone().text() }
+            : undefined;
         const serverCacheTtl = getResponseCacheTtl(response, cacheOptions.ttl, receivedAt);
         response = await interceptors.response.run(response);
         if (!response.ok) throw await createHttpError(response);
@@ -259,9 +264,10 @@ export function createClient(options: ClientOptions) {
           value,
           cacheTtl,
           storageTtl: requiresRevalidation ? cacheOptions.ttl : cacheTtl,
-          ...(cacheOptions.revalidate && serverCacheable
+          ...(rawResponse !== undefined
             ? {
                 metadata: {
+                  ...rawResponse,
                   headers: serverHeaders,
                   requiresRevalidation,
                   retainUntil: receivedAt + cacheOptions.ttl,
