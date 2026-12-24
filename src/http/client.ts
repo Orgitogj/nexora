@@ -41,6 +41,15 @@ export function createClient(options: ClientOptions) {
   const deduplicator = createDeduplicator();
   const tokenRefresher = options.auth !== undefined ? createTokenRefresher(options.auth) : null;
 
+  // Bumped on login or logout so that older requests cannot use the new session's token.
+  let authSession = 0;
+  const auth = {
+    reset(): void {
+      authSession++;
+      tokenRefresher?.reset();
+    },
+  };
+
   async function request<T>(path: string, requestOptions: RequestOptions<T>): Promise<T> {
     let disposeRequestSignal: (() => void) | undefined;
     try {
@@ -68,6 +77,8 @@ export function createClient(options: ClientOptions) {
         throw new Error("Requests must use the configured origin unless allowCrossOrigin is set");
       }
 
+      const session = authSession;
+      const sessionEnded = () => useManagedAuth && authSession !== session;
       let currentToken: string | null = null;
       if (useManagedAuth && options.auth !== undefined) {
         currentToken = await getAccessToken(options.auth);
@@ -96,6 +107,9 @@ export function createClient(options: ClientOptions) {
 
       const finalSignal = context.init.signal;
       throwIfAborted(finalSignal);
+      if (sessionEnded()) {
+        throw new Error("Authentication was reset before the request was sent");
+      }
 
       const finalHeaders = new Headers(context.init.headers);
       const cacheOptions = resolveCacheOptions(options.cache, requestOptions.cache);
@@ -200,8 +214,13 @@ export function createClient(options: ClientOptions) {
           options.auth?.refreshToken !== undefined,
           false,
         );
-        if (needsRefresh && tokenRefresher !== null && options.auth !== undefined) {
-          await response.body?.cancel();
+        // After a reset the 401 is returned to the caller instead of being replayed.
+        if (
+          needsRefresh &&
+          !sessionEnded() &&
+          tokenRefresher !== null &&
+          options.auth !== undefined
+        ) {
           throwIfAborted(finalSignal);
           const latestToken = await getAccessToken(options.auth);
           const newToken =
@@ -209,15 +228,18 @@ export function createClient(options: ClientOptions) {
               ? latestToken
               : await tokenRefresher.refresh();
           throwIfAborted(finalSignal);
-          if (newToken === null) throw new Error("Unable to refresh access token");
-          const retryHeaders = new Headers(networkInit.headers);
-          applyBearerToken(retryHeaders, newToken);
-          response = await fetchWithRetry(
-            context.url,
-            { ...networkInit, headers: retryHeaders },
-            requestOptions.method,
-            retryOptions,
-          );
+          if (!sessionEnded()) {
+            if (newToken === null) throw new Error("Unable to refresh access token");
+            const retryHeaders = new Headers(networkInit.headers);
+            applyBearerToken(retryHeaders, newToken);
+            await response.body?.cancel();
+            response = await fetchWithRetry(
+              context.url,
+              { ...networkInit, headers: retryHeaders },
+              requestOptions.method,
+              retryOptions,
+            );
+          }
         }
         if (response.status === 304 && staleEntry !== undefined) {
           const revalidatedAt = Date.now();
@@ -387,5 +409,14 @@ export function createClient(options: ClientOptions) {
   function remove<T>(path: string, config: RequestConfig<T> = {}): Promise<T> {
     return request<T>(path, { ...config, method: "DELETE" });
   }
-  return { get, post, put, patch, delete: remove, interceptors, cache: cacheState.controller };
+  return {
+    get,
+    post,
+    put,
+    patch,
+    delete: remove,
+    interceptors,
+    cache: cacheState.controller,
+    auth,
+  };
 }
