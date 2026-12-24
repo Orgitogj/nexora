@@ -15,6 +15,8 @@ export interface CacheController {
 export function createCacheController(store: CacheStore = createMemoryCache()) {
   const keyTags = new Map<string, Set<string>>();
   const tagKeys = new Map<string, Set<string>>();
+  // Bumped by every caller invalidation so that older requests cannot write back.
+  let generation = 0;
 
   const isRetained = (key: string): boolean => store.isRetained?.(key) ?? store.has(key);
 
@@ -62,6 +64,7 @@ export function createCacheController(store: CacheStore = createMemoryCache()) {
 
   function invalidateTags(tags: readonly string[]): number {
     validateTags(tags);
+    generation++;
     const keys = new Set<string>();
     for (const tag of tags) {
       for (const key of tagKeys.get(tag) ?? []) keys.add(key);
@@ -92,11 +95,13 @@ export function createCacheController(store: CacheStore = createMemoryCache()) {
       return exists;
     },
     delete: (key: string) => {
+      generation++;
       const deleted = store.delete(key);
       if (deleted) removeKeyTags(key);
       return deleted;
     },
     clear: () => {
+      generation++;
       store.clear();
       keyTags.clear();
       tagKeys.clear();
@@ -112,6 +117,12 @@ export function createCacheController(store: CacheStore = createMemoryCache()) {
   return {
     controller,
     store,
+    generation: () => generation,
+    /** Drops an entry on the client's own behalf, without counting as an invalidation. */
+    discard(key: string): void {
+      store.delete(key);
+      removeKeyTags(key);
+    },
     set<T>(
       key: string,
       value: T,

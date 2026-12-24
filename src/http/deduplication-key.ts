@@ -9,6 +9,7 @@ export function createDeduplicationKey(
   options: {
     retry: RetryOptions;
     cache: CacheOptions & { policy: string; ttl: number; enabled: boolean };
+    cacheGeneration: number;
   },
 ): string {
   const retry = options.retry;
@@ -22,5 +23,6 @@ export function createDeduplicationKey(
     cache.policy,
     cache.ttl,
     cache.revalidate ?? false,
+    options.cacheGeneration,
   ]);
 }

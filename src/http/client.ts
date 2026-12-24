@@ -113,6 +113,7 @@ export function createClient(options: ClientOptions) {
         !hasNoStoreDirective(finalHeaders) &&
         !hasUnsupportedCacheHeaders(finalHeaders);
       const cacheKey = cacheOptions.key ?? createCacheKey(context.url, finalHeaders);
+      const cacheGeneration = cacheState.generation();
       const staleEntry =
         canCache && cacheOptions.revalidate
           ? cacheState.store.getStale?.<Awaited<T>>(cacheKey)
@@ -239,7 +240,7 @@ export function createClient(options: ClientOptions) {
         const serverHeaders = [...response.headers.entries()];
         const serverCacheable = isCacheableResponse(response, cacheOptions.revalidate);
         if (cacheOptions.revalidate && !serverCacheable) {
-          cacheState.controller.delete(cacheKey);
+          cacheState.discard(cacheKey);
         }
         const serverCacheTtl = getResponseCacheTtl(response, cacheOptions.ttl, receivedAt);
         response = await interceptors.response.run(response);
@@ -287,6 +288,7 @@ export function createClient(options: ClientOptions) {
       const dedupKey = createDeduplicationKey(context.url, finalHeaders, {
         retry: retryOptions,
         cache: cacheOptions,
+        cacheGeneration,
       });
       const runNetwork = (): ReturnType<typeof fetchAndParse> =>
         canDeduplicate ? deduplicator.run(dedupKey, fetchAndParse) : fetchAndParse();
@@ -319,7 +321,8 @@ export function createClient(options: ClientOptions) {
       }
 
       throwIfAborted(finalSignal);
-      if (canCache && result.storageTtl > 0) {
+      const invalidatedInFlight = cacheState.generation() !== cacheGeneration;
+      if (canCache && result.storageTtl > 0 && !invalidatedInFlight) {
         cacheState.set(
           cacheKey,
           result.value,
