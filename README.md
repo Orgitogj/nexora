@@ -85,6 +85,8 @@ const api = createClient({
 
 The token is sent as a `Bearer` token. On a `401` response the client calls `refreshToken` once and retries the request; concurrent requests share a single refresh. Authenticated requests only go to the configured origin and do not follow redirects. Pass `auth: false` on a request to skip authentication.
 
+Call `client.auth.reset()` whenever the signed-in user changes, such as on logout or login. Requests started before the call are never replayed with the new token: one already sent keeps its `401` error, and one not yet sent is rejected.
+
 ## Origins
 
 Requests must stay on the `baseUrl` origin. To call another origin, pass `allowCrossOrigin: true` on that request. Client default headers and credentials are sent with it, so only do this for trusted destinations. It does not apply to managed authentication; combine it with `auth: false` on an authenticated client.
