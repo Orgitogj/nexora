@@ -30,3 +30,45 @@ describe("deduplicated results", () => {
     expect(second.user.name).toBe("Alex");
   });
 });
+
+describe("no-cache entries", () => {
+  const client = () => createClient({ baseUrl, credentials: "omit", cache: { enabled: true } });
+  const respond = () =>
+    vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(() =>
+        Promise.resolve(jsonResponse({ a: 1 }, { ETag: '"v1"', "Cache-Control": "no-cache" })),
+      );
+
+  it("is not reused by a request without revalidation", async () => {
+    const fetchMock = respond();
+    const api = client();
+
+    await api.get("/a", { cache: { revalidate: true } });
+    await api.get("/a");
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("is a miss for cache-only without revalidation", async () => {
+    respond();
+    const api = client();
+
+    await api.get("/a", { cache: { revalidate: true } });
+
+    await expect(api.get("/a", { cache: { policy: "cache-only" } })).rejects.toMatchObject({
+      name: "NexoraCacheMissError",
+    });
+  });
+
+  it("is not a network-first fallback without revalidation", async () => {
+    const fetchMock = respond();
+    const api = client();
+    await api.get("/a", { cache: { revalidate: true } });
+    fetchMock.mockRejectedValue(new TypeError("offline"));
+
+    await expect(
+      api.get("/a", { cache: { policy: "network-first" }, retry: false }),
+    ).rejects.toThrow("offline");
+  });
+});
