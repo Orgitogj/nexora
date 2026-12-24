@@ -1,7 +1,7 @@
 ﻿import { applyBearerToken, getAccessToken } from "./auth.js";
 import { shouldRefreshToken } from "./auth-policy.js";
 import { createCacheController } from "./cache.js";
-import { createMemoryCache } from "./cache-store.js";
+import { cloneValue, createMemoryCache } from "./cache-store.js";
 import {
   createCacheKey,
   getResponseCacheTtl,
@@ -359,7 +359,8 @@ export function createClient(options: ClientOptions) {
           result.metadata,
         );
       }
-      return result.value;
+      // Callers sharing one network request each get their own copy to mutate.
+      return canDeduplicate ? cloneValue(result.value) : result.value;
     } catch (error) {
       throw await interceptors.error.run(error instanceof TransportFailure ? error.error : error);
     } finally {
