@@ -59,9 +59,13 @@ export function createClient(options: ClientOptions) {
         requestOptions.headers !== undefined &&
         new Headers(requestOptions.headers).has("Authorization");
       const useManagedAuth = authEnabled && !hasExplicitAuthorization;
+      const isCrossOrigin = new URL(options.baseUrl).origin !== new URL(url).origin;
 
-      if (useManagedAuth && new URL(options.baseUrl).origin !== new URL(url).origin) {
+      if (useManagedAuth && isCrossOrigin) {
         throw new Error("Authenticated requests must use the configured origin");
+      }
+      if (isCrossOrigin && requestOptions.allowCrossOrigin !== true) {
+        throw new Error("Requests must use the configured origin unless allowCrossOrigin is set");
       }
 
       let currentToken: string | null = null;
