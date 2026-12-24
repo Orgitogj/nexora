@@ -32,5 +32,10 @@ export function createTokenRefresher(auth: AuthOptions) {
     return operation;
   }
 
-  return { refresh };
+  /** Stops later callers from sharing a refresh started for an earlier session. */
+  function reset(): void {
+    refreshPromise = null;
+  }
+
+  return { refresh, reset };
 }
