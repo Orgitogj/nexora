@@ -30,6 +30,9 @@ export interface CacheEntryMetadata {
   headers: readonly (readonly [string, string])[];
   requiresRevalidation: boolean;
   retainUntil: number;
+  /** Status and body as received, before response interceptors ran. */
+  status: number;
+  body: string;
 }
 
 export interface CacheStore {
@@ -37,6 +40,8 @@ export interface CacheStore {
   getStale?<T>(key: string): CacheEntry<T> | undefined;
   set<T>(key: string, value: T, ttl: number, metadata?: CacheEntryMetadata): void;
   has(key: string): boolean;
+  /** True while an entry is stored, including a stale one kept for revalidation. */
+  isRetained?(key: string): boolean;
   delete(key: string): boolean;
   clear(): void;
   keys(): string[];

@@ -86,10 +86,17 @@ export function createMemoryCache(options: MemoryCacheOptions = {}): CacheStore 
     const entry = entries.get(key);
     if (entry === undefined) return undefined;
     if (Date.now() >= entry.expiresAt) {
-      entries.delete(key);
+      discardIfDead(key, entry);
       return undefined;
     }
     return entry;
+  }
+
+  /** Removes an entry that is neither fresh nor retained for revalidation. */
+  function discardIfDead(key: string, entry: CacheEntry): boolean {
+    if (Date.now() < Math.max(entry.expiresAt, entry.metadata?.retainUntil ?? 0)) return false;
+    entries.delete(key);
+    return true;
   }
 
   function removeExpiredEntries(): void {
@@ -107,6 +114,8 @@ export function createMemoryCache(options: MemoryCacheOptions = {}): CacheStore 
               headers: entry.metadata.headers.map(([name, value]) => [name, value] as const),
               requiresRevalidation: entry.metadata.requiresRevalidation,
               retainUntil: entry.metadata.retainUntil,
+              status: entry.metadata.status,
+              body: entry.metadata.body,
             },
           }),
     };
@@ -123,14 +132,7 @@ export function createMemoryCache(options: MemoryCacheOptions = {}): CacheStore 
     getStale<T>(key: string): CacheEntry<T> | undefined {
       const entry = entries.get(key);
       if (entry === undefined) return undefined;
-      if (
-        entry.metadata?.retainUntil === undefined
-          ? Date.now() >= entry.expiresAt
-          : Date.now() >= entry.metadata.retainUntil
-      ) {
-        entries.delete(key);
-        return undefined;
-      }
+      if (discardIfDead(key, entry)) return undefined;
       entries.delete(key);
       entries.set(key, entry);
       return cloneEntry<T>(entry);
@@ -159,6 +161,10 @@ export function createMemoryCache(options: MemoryCacheOptions = {}): CacheStore 
     has(key: string): boolean {
       return validEntry(key) !== undefined;
     },
+    isRetained(key: string): boolean {
+      const entry = entries.get(key);
+      return entry !== undefined && !discardIfDead(key, entry);
+    },
     delete(key: string): boolean {
       return entries.delete(key);
     },
@@ -166,8 +172,7 @@ export function createMemoryCache(options: MemoryCacheOptions = {}): CacheStore 
       entries.clear();
     },
     keys(): string[] {
-      for (const key of entries.keys()) validEntry(key);
-      return [...entries.keys()];
+      return [...entries.keys()].filter((key) => validEntry(key) !== undefined);
     },
   };
 }

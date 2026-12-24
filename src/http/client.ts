@@ -59,9 +59,13 @@ export function createClient(options: ClientOptions) {
         requestOptions.headers !== undefined &&
         new Headers(requestOptions.headers).has("Authorization");
       const useManagedAuth = authEnabled && !hasExplicitAuthorization;
+      const isCrossOrigin = new URL(options.baseUrl).origin !== new URL(url).origin;
 
-      if (useManagedAuth && new URL(options.baseUrl).origin !== new URL(url).origin) {
+      if (useManagedAuth && isCrossOrigin) {
         throw new Error("Authenticated requests must use the configured origin");
+      }
+      if (isCrossOrigin && requestOptions.allowCrossOrigin !== true) {
+        throw new Error("Requests must use the configured origin unless allowCrossOrigin is set");
       }
 
       let currentToken: string | null = null;
@@ -109,6 +113,7 @@ export function createClient(options: ClientOptions) {
         !hasNoStoreDirective(finalHeaders) &&
         !hasUnsupportedCacheHeaders(finalHeaders);
       const cacheKey = cacheOptions.key ?? createCacheKey(context.url, finalHeaders);
+      const cacheGeneration = cacheState.generation();
       const staleEntry =
         canCache && cacheOptions.revalidate
           ? cacheState.store.getStale?.<Awaited<T>>(cacheKey)
@@ -225,9 +230,10 @@ export function createClient(options: ClientOptions) {
           revalidatedHeaders.delete("content-length");
           revalidatedHeaders.delete("content-encoding");
           revalidatedHeaders.delete("transfer-encoding");
-          const cachedBody = JSON.stringify(staleEntry.value);
-          response = new Response(cachedBody === undefined ? null : cachedBody, {
-            status: staleEntry.value === undefined ? 204 : 200,
+          // Replay what the server sent, so interceptors are applied exactly once.
+          const { status, body } = staleEntry.metadata!;
+          response = new Response(status === 204 || status === 205 ? null : body, {
+            status,
             headers: revalidatedHeaders,
           });
         }
@@ -235,8 +241,12 @@ export function createClient(options: ClientOptions) {
         const serverHeaders = [...response.headers.entries()];
         const serverCacheable = isCacheableResponse(response, cacheOptions.revalidate);
         if (cacheOptions.revalidate && !serverCacheable) {
-          cacheState.controller.delete(cacheKey);
+          cacheState.discard(cacheKey);
         }
+        const rawResponse =
+          canCache && cacheOptions.revalidate && serverCacheable
+            ? { status: response.status, body: await response.clone().text() }
+            : undefined;
         const serverCacheTtl = getResponseCacheTtl(response, cacheOptions.ttl, receivedAt);
         response = await interceptors.response.run(response);
         if (!response.ok) throw await createHttpError(response);
@@ -254,9 +264,10 @@ export function createClient(options: ClientOptions) {
           value,
           cacheTtl,
           storageTtl: requiresRevalidation ? cacheOptions.ttl : cacheTtl,
-          ...(cacheOptions.revalidate && serverCacheable
+          ...(rawResponse !== undefined
             ? {
                 metadata: {
+                  ...rawResponse,
                   headers: serverHeaders,
                   requiresRevalidation,
                   retainUntil: receivedAt + cacheOptions.ttl,
@@ -283,6 +294,7 @@ export function createClient(options: ClientOptions) {
       const dedupKey = createDeduplicationKey(context.url, finalHeaders, {
         retry: retryOptions,
         cache: cacheOptions,
+        cacheGeneration,
       });
       const runNetwork = (): ReturnType<typeof fetchAndParse> =>
         canDeduplicate ? deduplicator.run(dedupKey, fetchAndParse) : fetchAndParse();
@@ -315,7 +327,8 @@ export function createClient(options: ClientOptions) {
       }
 
       throwIfAborted(finalSignal);
-      if (canCache && result.storageTtl > 0) {
+      const invalidatedInFlight = cacheState.generation() !== cacheGeneration;
+      if (canCache && result.storageTtl > 0 && !invalidatedInFlight) {
         cacheState.set(
           cacheKey,
           result.value,

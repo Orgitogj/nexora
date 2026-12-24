@@ -38,6 +38,11 @@ export interface RequestConfig<T = unknown> {
   validate?: ResponseValidator<T>;
   cache?: CacheRequestOptions | false;
   deduplication?: boolean;
+  /**
+   * Allows this request to leave the `baseUrl` origin. Client default headers and
+   * credentials are sent with it, so only enable it for trusted destinations.
+   */
+  allowCrossOrigin?: boolean;
 }
 
 export interface RequestOptions<T = unknown> extends RequestConfig<T> {
