@@ -16,6 +16,8 @@ export function createCacheController(store: CacheStore = createMemoryCache()) {
   const keyTags = new Map<string, Set<string>>();
   const tagKeys = new Map<string, Set<string>>();
 
+  const isRetained = (key: string): boolean => store.isRetained?.(key) ?? store.has(key);
+
   function removeKeyTags(key: string): void {
     const tags = keyTags.get(key);
     if (tags === undefined) return;
@@ -29,7 +31,7 @@ export function createCacheController(store: CacheStore = createMemoryCache()) {
 
   function addKeyTags(key: string, tags: readonly string[]): void {
     validateTags(tags);
-    if (!store.has(key)) {
+    if (!isRetained(key)) {
       removeKeyTags(key);
       return;
     }
@@ -44,9 +46,8 @@ export function createCacheController(store: CacheStore = createMemoryCache()) {
   }
 
   function pruneStaleKeys(): void {
-    const liveKeys = new Set(store.keys());
     for (const key of keyTags.keys()) {
-      if (!liveKeys.has(key)) removeKeyTags(key);
+      if (!isRetained(key)) removeKeyTags(key);
     }
   }
 
@@ -67,7 +68,7 @@ export function createCacheController(store: CacheStore = createMemoryCache()) {
     }
     let invalidated = 0;
     for (const key of keys) {
-      if (store.has(key)) {
+      if (isRetained(key)) {
         store.delete(key);
         invalidated++;
       }
@@ -79,7 +80,7 @@ export function createCacheController(store: CacheStore = createMemoryCache()) {
   const controller: CacheController = {
     get: <T>(key: string) => {
       if (!store.has(key)) {
-        removeKeyTags(key);
+        if (!isRetained(key)) removeKeyTags(key);
         return undefined;
       }
       const value = store.get<T>(key);
@@ -87,7 +88,7 @@ export function createCacheController(store: CacheStore = createMemoryCache()) {
     },
     has: (key: string) => {
       const exists = store.has(key);
-      if (!exists) removeKeyTags(key);
+      if (!exists && !isRetained(key)) removeKeyTags(key);
       return exists;
     },
     delete: (key: string) => {
