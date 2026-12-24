@@ -72,3 +72,23 @@ describe("no-cache entries", () => {
     ).rejects.toThrow("offline");
   });
 });
+
+describe("base path", () => {
+  it.each(["../admin", "/a/../../admin", "%2e%2e/admin", "\\admin"])("rejects %s", async (path) => {
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+
+    await expect(createClient({ baseUrl }).get(path)).rejects.toThrow("baseUrl path");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["/users/../posts", "https://api.example.test/v1/posts"],
+    ["https://api.example.test/other", "https://api.example.test/other"],
+  ])("allows %s", async (path, expected) => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({}));
+
+    await createClient({ baseUrl }).get(path);
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(expected);
+  });
+});
