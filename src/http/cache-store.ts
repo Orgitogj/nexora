@@ -5,7 +5,7 @@ import type {
   MemoryCacheOptions,
 } from "./cache-types.js";
 
-function cloneValue<T>(value: T): T {
+export function cloneValue<T>(value: T): T {
   if (typeof globalThis.structuredClone === "function") {
     return globalThis.structuredClone(value);
   }

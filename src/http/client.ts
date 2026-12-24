@@ -1,7 +1,7 @@
 ﻿import { applyBearerToken, getAccessToken } from "./auth.js";
 import { shouldRefreshToken } from "./auth-policy.js";
 import { createCacheController } from "./cache.js";
-import { createMemoryCache } from "./cache-store.js";
+import { cloneValue, createMemoryCache } from "./cache-store.js";
 import {
   createCacheKey,
   getResponseCacheTtl,
@@ -128,10 +128,12 @@ export function createClient(options: ClientOptions) {
         !hasUnsupportedCacheHeaders(finalHeaders);
       const cacheKey = cacheOptions.key ?? createCacheKey(context.url, finalHeaders);
       const cacheGeneration = cacheState.generation();
-      const staleEntry =
-        canCache && cacheOptions.revalidate
-          ? cacheState.store.getStale?.<Awaited<T>>(cacheKey)
-          : undefined;
+      const storedEntry = canCache ? cacheState.store.getStale?.<Awaited<T>>(cacheKey) : undefined;
+      const staleEntry = cacheOptions.revalidate ? storedEntry : undefined;
+      // An entry the server marked for revalidation is unusable to a request that will not do so.
+      const hasUsableEntry = (): boolean =>
+        cacheState.controller.has(cacheKey) &&
+        (cacheOptions.revalidate || storedEntry?.metadata?.requiresRevalidation !== true);
 
       if (cacheOptions.policy === "cache-only") {
         if (canCache && staleEntry !== undefined) {
@@ -139,7 +141,7 @@ export function createClient(options: ClientOptions) {
           cacheState.addTags(cacheKey, cacheOptions.tags);
           return staleEntry.value;
         }
-        if (canCache && cacheState.controller.has(cacheKey)) {
+        if (canCache && hasUsableEntry()) {
           throwIfAborted(finalSignal);
           cacheState.addTags(cacheKey, cacheOptions.tags);
           return cacheState.read<T>(cacheKey);
@@ -152,10 +154,7 @@ export function createClient(options: ClientOptions) {
           staleEntry !== undefined &&
           Date.now() < staleEntry.expiresAt &&
           staleEntry.metadata?.requiresRevalidation !== true;
-        if (
-          staleEntryIsFresh ||
-          (staleEntry === undefined && cacheState.controller.has(cacheKey))
-        ) {
+        if (staleEntryIsFresh || (staleEntry === undefined && hasUsableEntry())) {
           throwIfAborted(finalSignal);
           cacheState.addTags(cacheKey, cacheOptions.tags);
           return staleEntry === undefined ? cacheState.read<T>(cacheKey) : staleEntry.value;
@@ -329,7 +328,7 @@ export function createClient(options: ClientOptions) {
           if (
             error instanceof TransportFailure &&
             !finalSignal?.aborted &&
-            (cacheState.controller.has(cacheKey) || staleEntry !== undefined)
+            (hasUsableEntry() || staleEntry !== undefined)
           ) {
             cacheState.addTags(cacheKey, cacheOptions.tags);
             result = {
@@ -359,7 +358,8 @@ export function createClient(options: ClientOptions) {
           result.metadata,
         );
       }
-      return result.value;
+      // Callers sharing one network request each get their own copy to mutate.
+      return canDeduplicate ? cloneValue(result.value) : result.value;
     } catch (error) {
       throw await interceptors.error.run(error instanceof TransportFailure ? error.error : error);
     } finally {
